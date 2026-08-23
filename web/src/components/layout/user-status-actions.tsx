@@ -35,7 +35,7 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
                     <Puzzle className="size-4" />
                 </button>
             ) : null}
-            <a href="https://www.aiba.hk" target="_blank" rel="noopener noreferrer" className={naturalIconClass} style={iconStyle} aria-label="返回API平台" title="返回API平台">
+            <a href="https://yujianwudi.top/" target="_blank" rel="noopener noreferrer" className={naturalIconClass} style={iconStyle} aria-label="返回API平台" title="返回API平台">
                 <BookOpen className="size-4" />
             </a>
             {showConfig ? (

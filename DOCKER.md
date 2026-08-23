@@ -220,7 +220,7 @@ networks:
     name: newapi-network
 ```
 
-`/api-proxy` 与 `/api-proxy-sub` 是镜像内置的两条固定同源路由，分别通过 `newapi-network` 直连 `new-api:3000` 与 `sub2api:8080`，不会绕到公网域名。提供商、Base URL、OpenAI 协议和模型清单均由部署配置控制，页面只显示两家的独立 API Key 输入框；不要把平台共享 Key 写入这些环境变量。部署前必须确认外部网络 `newapi-network` 已存在，并且两个后端容器都已加入该网络、保留 `new-api` 与 `sub2api` DNS 别名。
+`/api-proxy` 与 `/api-proxy-sub` 是镜像内置的两条固定同源路由，分别通过 `newapi-network` 直连 `new-api:3000` 与 `sub2api:8080`，不会绕到公网域名。提供商、Base URL 和 OpenAI 协议由部署配置控制，环境变量提供初始模型清单；用户只能在当前浏览器编辑模型目录或使用自己的 Key 从对应固定上游获取最新列表，不能更改渠道路由或协议。不要把平台共享 Key 写入这些环境变量。部署前必须确认外部网络 `newapi-network` 已存在，并且两个后端容器都已加入该网络、保留 `new-api` 与 `sub2api` DNS 别名。
 
 ### 自定义端口
 

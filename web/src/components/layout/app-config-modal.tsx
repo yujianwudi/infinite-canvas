@@ -61,6 +61,7 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
     const webdav = useConfigStore((state) => state.webdav);
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const updateFixedProviderKey = useConfigStore((state) => state.updateFixedProviderKey);
+    const updateFixedProviderModels = useConfigStore((state) => state.updateFixedProviderModels);
     const updateWebdavConfig = useConfigStore((state) => state.updateWebdavConfig);
     const shouldPromptContinue = useConfigStore((state) => state.shouldPromptContinue);
     const setConfigDialogOpen = useConfigStore((state) => state.setConfigDialogOpen);
@@ -110,6 +111,10 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
     };
 
     const saveChannel = (channel: ModelChannel) => {
+        if (FIXED_PROVIDER.enabled) {
+            updateFixedProviderModels(channel.id, channel.models);
+            return;
+        }
         updateChannels(config.channels.map((item) => (item.id === channel.id ? channel : item)));
     };
 
@@ -194,9 +199,14 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
                                             <section key={provider.id} className="rounded-lg border border-stone-200 p-4 dark:border-stone-800">
                                                 <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                                                     <div className="text-sm font-semibold">{provider.name}</div>
-                                                    <a className="text-xs text-blue-600 hover:underline dark:text-blue-400" href={provider.portalUrl} target="_blank" rel="noreferrer">
-                                                        {t("config.fixedProvider.getKey", { name: provider.name })}
-                                                    </a>
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <Button size="small" type="text" icon={<Pencil className="size-3.5" />} disabled={!channel} onClick={() => setEditingChannelId(provider.id)}>
+                                                            {t("config.fixedProvider.manageModels")}
+                                                        </Button>
+                                                        <a className="text-xs text-blue-600 hover:underline dark:text-blue-400" href={provider.portalUrl} target="_blank" rel="noreferrer">
+                                                            {t("config.fixedProvider.getKey", { name: provider.name })}
+                                                        </a>
+                                                    </div>
                                                 </div>
                                                 <Form.Item label={t("config.fixedProvider.apiKey", { name: provider.name })} extra={t("config.fixedProvider.apiKeyDescription", { name: provider.name })} className="mb-4">
                                                     <Input.Password value={config.fixedProviderKeys?.[provider.id] || ""} autoComplete="off" placeholder="sk-..." onChange={(event) => updateFixedProviderKey(provider.id, event.target.value)} />
@@ -358,7 +368,7 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
                     </Button>
                 </div>
             ) : null}
-            {!FIXED_PROVIDER.enabled ? <ChannelEditorDrawer open={Boolean(editingChannel)} channel={editingChannel} onSave={saveChannel} onClose={() => setEditingChannelId("")} /> : null}
+            <ChannelEditorDrawer open={Boolean(editingChannel)} channel={editingChannel} modelOnly={FIXED_PROVIDER.enabled} onSave={saveChannel} onClose={() => setEditingChannelId("")} />
         </>
     );
 }

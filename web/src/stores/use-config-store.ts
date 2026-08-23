@@ -28,6 +28,7 @@ export type ModelChannel = {
 export type AiConfig = {
     fixedProviderId?: string;
     fixedProviderKeys?: Record<string, string>;
+    fixedProviderModels?: Record<string, ChannelModel[]>;
     channelMode: "remote" | "local";
     baseUrl: string;
     apiKey: string;
@@ -78,9 +79,16 @@ const GENERIC_DEFAULT_MODELS: ChannelModel[] = [
     { name: "gpt-4o-mini-tts", capability: "audio" },
 ];
 
-function createFixedChannels(keys: Record<string, string>): ModelChannel[] {
+function createFixedChannels(keys: Record<string, string>, modelOverrides: Record<string, ChannelModel[]> = {}): ModelChannel[] {
     return FIXED_PROVIDER.providers.map((provider) =>
-        createModelChannel({ id: provider.id, name: provider.name, baseUrl: provider.baseUrl, apiKey: keys[provider.id] || "", apiFormat: "openai", models: provider.models }),
+        createModelChannel({
+            id: provider.id,
+            name: provider.name,
+            baseUrl: provider.baseUrl,
+            apiKey: keys[provider.id] || "",
+            apiFormat: "openai",
+            models: Object.prototype.hasOwnProperty.call(modelOverrides, provider.id) ? modelOverrides[provider.id] : provider.models,
+        }),
     );
 }
 
@@ -104,6 +112,7 @@ export const defaultConfig: AiConfig = {
     channelMode: "local",
     fixedProviderId: FIXED_PROVIDER.enabled ? FIXED_PROVIDER.id : undefined,
     fixedProviderKeys: FIXED_PROVIDER.enabled ? {} : undefined,
+    fixedProviderModels: FIXED_PROVIDER.enabled ? {} : undefined,
     baseUrl: DEFAULT_PRIMARY_CHANNEL.baseUrl,
     apiKey: "",
     apiFormat: "openai",
@@ -147,6 +156,7 @@ type ConfigStore = {
     shouldPromptContinue: boolean;
     updateConfig: <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
     updateFixedProviderKey: (providerId: string, apiKey: string) => void;
+    updateFixedProviderModels: (providerId: string, models: ChannelModel[]) => void;
     updateWebdavConfig: <K extends keyof WebdavSyncConfig>(key: K, value: WebdavSyncConfig[K]) => void;
     isAiConfigReady: (config: AiConfig, model: string) => boolean;
     openConfigDialog: (shouldPromptContinue?: boolean, tab?: ConfigTabKey) => void;
@@ -214,8 +224,9 @@ export function normalizeAiConfig(input: Partial<AiConfig>): AiConfig {
     const config = { ...defaultConfig, ...input, fixedProviderId: FIXED_PROVIDER.enabled ? input.fixedProviderId : undefined };
     if (FIXED_PROVIDER.enabled) {
         const fixedProviderKeys = persistedFixedProviderKeys(input);
+        const fixedProviderModels = persistedFixedProviderModels(input);
         const primaryId = FIXED_PROVIDER.providers[0]?.id || "";
-        return enforceFixedProvider({ ...config, fixedProviderId: FIXED_PROVIDER.id, fixedProviderKeys, apiKey: fixedProviderKeys[primaryId] || "", channels: [] });
+        return enforceFixedProvider({ ...config, fixedProviderId: FIXED_PROVIDER.id, fixedProviderKeys, fixedProviderModels, apiKey: fixedProviderKeys[primaryId] || "", channels: [] });
     }
     if (!Array.isArray(input.channels)) config.channels = [];
     const channels = normalizeChannels(config);
@@ -270,9 +281,20 @@ function persistedFixedProviderKeys(input: Partial<AiConfig>): Record<string, st
     return keys;
 }
 
+function persistedFixedProviderModels(input: Partial<AiConfig>): Record<string, ChannelModel[]> {
+    const result: Record<string, ChannelModel[]> = {};
+    if (input.fixedProviderId !== FIXED_PROVIDER.id || !input.fixedProviderModels || typeof input.fixedProviderModels !== "object") return result;
+    for (const provider of FIXED_PROVIDER.providers) {
+        const models = input.fixedProviderModels[provider.id];
+        if (Array.isArray(models)) result[provider.id] = normalizeChannelModels(models).map(({ name, capability }) => ({ name, capability }));
+    }
+    return result;
+}
+
 function enforceFixedProvider(config: AiConfig): AiConfig {
     const keys = config.fixedProviderId === FIXED_PROVIDER.id ? persistedFixedProviderKeys(config) : {};
-    const channels = createFixedChannels(keys);
+    const fixedProviderModels = config.fixedProviderId === FIXED_PROVIDER.id ? persistedFixedProviderModels(config) : {};
+    const channels = createFixedChannels(keys, fixedProviderModels);
     const models = modelOptionsFromChannels(channels);
     const fixedModel = (value: string | undefined, capability?: ModelCapability) => {
         const decoded = typeof value === "string" ? decodeChannelModel(value) : null;
@@ -301,6 +323,7 @@ function enforceFixedProvider(config: AiConfig): AiConfig {
         ...config,
         fixedProviderId: FIXED_PROVIDER.id,
         fixedProviderKeys: keys,
+        fixedProviderModels,
         channelMode: "local",
         baseUrl: primaryChannel?.baseUrl || "",
         apiKey: primaryChannel?.apiKey || "",
@@ -336,10 +359,20 @@ function setFixedProviderKey(config: AiConfig, providerId: string, apiKey: strin
     return enforceFixedProvider(next);
 }
 
+function setFixedProviderModels(config: AiConfig, providerId: string, models: ChannelModel[]) {
+    const effectiveConfig = enforceFixedProvider(config);
+    if (!FIXED_PROVIDER.providers.some((provider) => provider.id === providerId)) return effectiveConfig;
+    const fixedProviderModels = {
+        ...effectiveConfig.fixedProviderModels,
+        [providerId]: normalizeChannelModels(models).map(({ name, capability }) => ({ name, capability })),
+    };
+    return enforceFixedProvider({ ...effectiveConfig, fixedProviderModels });
+}
+
 function updateAiConfig<K extends keyof AiConfig>(config: AiConfig, key: K, value: AiConfig[K]) {
     if (!FIXED_PROVIDER.enabled) return { ...config, [key]: value };
     if (key === "apiKey") return setFixedProviderKey(config, FIXED_PROVIDER.providers[0]?.id || "", typeof value === "string" ? value.trim() : "");
-    const lockedKeys: Array<keyof AiConfig> = ["fixedProviderId", "fixedProviderKeys", "channelMode", "baseUrl", "apiFormat", "channels", "models"];
+    const lockedKeys: Array<keyof AiConfig> = ["fixedProviderId", "fixedProviderKeys", "fixedProviderModels", "channelMode", "baseUrl", "apiFormat", "channels", "models"];
     const next = lockedKeys.includes(key) ? config : { ...config, [key]: value };
     return enforceFixedProvider(next);
 }
@@ -354,6 +387,7 @@ export const useConfigStore = create<ConfigStore>()(
             shouldPromptContinue: false,
             updateConfig: (key, value) => set((state) => ({ config: updateAiConfig(state.config, key, value) })),
             updateFixedProviderKey: (providerId, apiKey) => set((state) => ({ config: setFixedProviderKey(state.config, providerId, apiKey.trim()) })),
+            updateFixedProviderModels: (providerId, models) => set((state) => ({ config: setFixedProviderModels(state.config, providerId, models) })),
             updateWebdavConfig: (key, value) =>
                 set((state) => ({
                     webdav: {
