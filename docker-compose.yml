@@ -10,7 +10,29 @@ services:
     ports:
       - "3000:3000"
     restart: unless-stopped
+    networks:
+      - newapi-network
+    environment:
+      FIXED_PROVIDER_ENABLED: "true"
+      FIXED_PROVIDER_NAME: "天机阁"
+      FIXED_PROVIDER_BASE_URL: "/api-proxy"
+      FIXED_PROVIDER_PORTAL_URL: "https://yujianwudi.top/console/token"
+      FIXED_PROVIDER_IMAGE_MODELS: "gpt-image-2"
+      FIXED_PROVIDER_VIDEO_MODELS: "grok-imagine-video"
+      FIXED_PROVIDER_TEXT_MODELS: "gpt-5.5"
+      FIXED_PROVIDER_AUDIO_MODELS: "gpt-4o-mini-tts"
+      FIXED_PROVIDER_SUB_NAME: "天机阁-sub"
+      FIXED_PROVIDER_SUB_BASE_URL: "/api-proxy-sub"
+      FIXED_PROVIDER_SUB_PORTAL_URL: "https://sub.yujianwudi.top"
+      FIXED_PROVIDER_SUB_IMAGE_MODELS: "gpt-image-2"
+      FIXED_PROVIDER_SUB_VIDEO_MODELS: "grok-imagine-video"
+      FIXED_PROVIDER_SUB_TEXT_MODELS: "gpt-5.5"
+      FIXED_PROVIDER_SUB_AUDIO_MODELS: "gpt-4o-mini-tts"
     # 统计分析（可选，默认关闭）。每家一个独立变量，填了谁就启用谁，可同时启用多家：
-    # environment:
     #   ANALYTICS_GA4_ID: G-XXXXXXXXXX                    # Google Analytics 4 衡量 ID
     #   ANALYTICS_BAIDU_ID: xxxxxxxxxxxxxxxxxxxxxxxxxxxx   # 百度统计站点 ID
+
+networks:
+  newapi-network:
+    external: true
+    name: newapi-network

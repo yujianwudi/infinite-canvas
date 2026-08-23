@@ -188,13 +188,39 @@ services:
       context: .
       dockerfile: Dockerfile
     environment:
+      # 全局固定提供商一：天机阁
+      FIXED_PROVIDER_ENABLED: "true"
+      FIXED_PROVIDER_NAME: "天机阁"
+      FIXED_PROVIDER_BASE_URL: "/api-proxy"
+      FIXED_PROVIDER_PORTAL_URL: "https://yujianwudi.top/console/token"
+      FIXED_PROVIDER_IMAGE_MODELS: "gpt-image-2"
+      FIXED_PROVIDER_VIDEO_MODELS: "grok-imagine-video"
+      FIXED_PROVIDER_TEXT_MODELS: "gpt-5.5"
+      FIXED_PROVIDER_AUDIO_MODELS: "gpt-4o-mini-tts"
+      # 第二个固定提供商：天机阁-sub
+      FIXED_PROVIDER_SUB_NAME: "天机阁-sub"
+      FIXED_PROVIDER_SUB_BASE_URL: "/api-proxy-sub"
+      FIXED_PROVIDER_SUB_PORTAL_URL: "https://sub.yujianwudi.top"
+      FIXED_PROVIDER_SUB_IMAGE_MODELS: "gpt-image-2"
+      FIXED_PROVIDER_SUB_VIDEO_MODELS: "grok-imagine-video"
+      FIXED_PROVIDER_SUB_TEXT_MODELS: "gpt-5.5"
+      FIXED_PROVIDER_SUB_AUDIO_MODELS: "gpt-4o-mini-tts"
       # Google Analytics
       ANALYTICS_GA4_ID: G-XXXXXXXXXX
       # 百度统计
       ANALYTICS_BAIDU_ID: xxxxxxxxxxxx
     ports:
       - "3000:3000"
+    networks:
+      - newapi-network
+
+networks:
+  newapi-network:
+    external: true
+    name: newapi-network
 ```
+
+`/api-proxy` 与 `/api-proxy-sub` 是镜像内置的两条固定同源路由，分别通过 `newapi-network` 直连 `new-api:3000` 与 `sub2api:8080`，不会绕到公网域名。提供商、Base URL、OpenAI 协议和模型清单均由部署配置控制，页面只显示两家的独立 API Key 输入框；不要把平台共享 Key 写入这些环境变量。部署前必须确认外部网络 `newapi-network` 已存在，并且两个后端容器都已加入该网络、保留 `new-api` 与 `sub2api` DNS 别名。
 
 ### 自定义端口
 

@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { App } from "antd";
 import { useTranslation } from "react-i18next";
 
+import { FIXED_PROVIDER } from "@/constant/runtime-config";
 import { createModelChannel, useConfigStore } from "@/stores/use-config-store";
 import { usePromptSourceScheduler } from "@/hooks/use-prompt-source-scheduler";
 
@@ -28,6 +29,11 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
         searchParams.delete("apiKey");
         searchParams.delete("apikey");
         window.history.replaceState(null, "", `${window.location.pathname}${searchParams.size ? `?${searchParams}` : ""}${window.location.hash}`);
+        if (FIXED_PROVIDER.enabled) {
+            openConfigDialog(false);
+            message.info(t("config.fixedProvider.urlImportDisabled"));
+            return;
+        }
         const firstChannel = config.channels[0];
         updateConfig(
             "channels",

@@ -9,7 +9,7 @@ COPY CHANGELOG.md /app/CHANGELOG.md
 COPY web ./
 RUN bun run build
 
-# 运行镜像：只启动静态前端，AI 请求由浏览器前台直连用户自己的接口。
+# 运行镜像：静态前端通过两条同源 Nginx 路由和 Docker 内网固定转发至 NewAPI 与 Sub2API，浏览器只提供用户自己的 API Key。
 FROM nginx:1.30.4-alpine
 
 COPY --from=web-build /app/web/dist /usr/share/nginx/html

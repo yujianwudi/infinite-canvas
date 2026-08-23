@@ -37,7 +37,7 @@
 - 🔌 **插件系统** - 动态加载远程插件，自定义画布节点类型
 - 🛠️ **Canvas Agent** - 通过 MCP 协议连接 Codex/Claude，让 AI 操作画布
 - 💾 **本地优先** - 数据完全存储在浏览器，无需后端服务器
-- 🌐 **自定义接口** - 灵活适配各种 API 中转站和自建服务
+- 🌐 **固定模型渠道** - 全局固定天机阁与天机阁-sub，用户只需填写对应平台的 API Key
 
 ---
 
@@ -196,7 +196,7 @@ AI: 自动创建提示词节点 → 配置节点 → 图片节点，并连接它
 
 **无服务器前端**
 - 纯静态部署，无需后端
-- 浏览器直连 AI API
+- 静态托管按部署配置连接固定提供商，Docker 部署通过两条固定同源 Nginx 路由在容器网络内直连 NewAPI 与 Sub2API
 - IndexedDB 本地存储
 - 资源垃圾回收机制
 
@@ -278,7 +278,30 @@ VITE_DEV_PLUGINS=http://localhost:8080/plugin.js
 # 分析工具
 VITE_ANALYTICS_GA4_ID=G-XXXXXXXXXX
 VITE_ANALYTICS_BAIDU_ID=xxxxxxxx
+
+# 固定提供商（静态构建；Docker 使用不带 VITE_ 的同名变量）
+VITE_FIXED_PROVIDER_ENABLED=true
+VITE_FIXED_PROVIDER_NAME=天机阁
+VITE_FIXED_PROVIDER_BASE_URL=https://api.yujianwudi.top
+VITE_FIXED_PROVIDER_PORTAL_URL=https://yujianwudi.top/console/token
+VITE_FIXED_PROVIDER_IMAGE_MODELS=gpt-image-2
+VITE_FIXED_PROVIDER_VIDEO_MODELS=grok-imagine-video
+VITE_FIXED_PROVIDER_TEXT_MODELS=gpt-5.5
+VITE_FIXED_PROVIDER_AUDIO_MODELS=gpt-4o-mini-tts
+
+# 第二个固定提供商：天机阁-sub
+VITE_FIXED_PROVIDER_SUB_NAME=天机阁-sub
+VITE_FIXED_PROVIDER_SUB_BASE_URL=https://sub.yujianwudi.top
+VITE_FIXED_PROVIDER_SUB_PORTAL_URL=https://sub.yujianwudi.top
+VITE_FIXED_PROVIDER_SUB_IMAGE_MODELS=gpt-image-2
+VITE_FIXED_PROVIDER_SUB_VIDEO_MODELS=grok-imagine-video
+VITE_FIXED_PROVIDER_SUB_TEXT_MODELS=gpt-5.5
+VITE_FIXED_PROVIDER_SUB_AUDIO_MODELS=gpt-4o-mini-tts
 ```
+
+Docker Compose 已默认加入外部网络 `newapi-network`，并使用两条同源固定路由：`/api-proxy` 在容器网络内转发至 `new-api:3000`，`/api-proxy-sub` 转发至 `sub2api:8080`。运行时可用 `FIXED_PROVIDER_*` 变量统一调整显示名称和模型清单，无需让终端用户配置渠道。
+
+部署前需确保 `newapi-network` 已存在，且 `new-api`、`sub2api` 保留对应的 Docker DNS 别名。天机阁-sub 当前不允许浏览器跨域调用；仅做纯静态跨域部署仍会被浏览器拦截。
 
 ---
 
@@ -411,38 +434,13 @@ bun run build
 
 ### AI API 配置
 
-首次使用需要配置 AI API：
+默认部署已全局固定天机阁、天机阁-sub、OpenAI 兼容协议及部署方提供的模型清单。首次使用只需：
 
 1. 点击右上角 **设置图标**
-2. 填入以下信息：
-   - **Base URL**: API 端点地址
-   - **API Key**: 你的 API 密钥
-   - **模型列表**: 选择或添加模型
+2. 填入需要使用的 **天机阁** 或 **天机阁-sub API Key**
+3. 直接选择带对应提供商名称的平台预置模型开始使用
 
-**支持的 API 格式**
-- OpenAI 标准格式
-- Gemini API
-- Ark API
-- 自定义脚本
-
-### 自定义 API 调用
-
-如果默认接口调用方式不适配你的 API，可以编写自定义脚本：
-
-```javascript
-// 图片生成脚本示例
-const response = await http.post('/your-endpoint', {
-  prompt: prompt,
-  model: model,
-  size: params.size,
-  // ... 其他参数
-});
-
-// 返回格式
-return {
-  images: response.data.images.map(img => img.url)
-};
-```
+两个提供商的名称、Base URL、接口协议、模型清单和实际请求路由均由部署方统一管理，配置文件、网址参数和浏览器旧渠道不能覆盖。两家 Key 按提供商 ID 分开保存在当前浏览器，选择模型时按对应 Key 请求；Docker 部署通过固定的同源 Nginx 路由转发，不在镜像或运行期配置中写入共享 Key。
 
 ### Canvas Agent 配置
 

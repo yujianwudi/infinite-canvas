@@ -1,7 +1,8 @@
 import axios from "axios";
 
 import i18n from "@/i18n";
-import { buildApiUrl, resolveModelRequestConfig, resolveModelScript, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
+import { FIXED_PROVIDER } from "@/constant/runtime-config";
+import { buildApiUrl, resolveModelRequestConfig, resolveModelScript, useConfigStore, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
 import { normalizePluginImages, runModelPlugin } from "./model-plugin";
 import { nanoid } from "nanoid";
 import { dataUrlToFile } from "@/lib/image-utils";
@@ -930,6 +931,12 @@ export async function fetchImageModels(config: Pick<AiConfig, "baseUrl" | "apiKe
 }
 
 export async function fetchChannelModels(channel: ModelChannel) {
+    if (FIXED_PROVIDER.enabled) {
+        const provider = FIXED_PROVIDER.providers.find((item) => item.id === channel.id);
+        if (!provider) throw new Error(i18n.t("config.fixedProvider.modelUnavailable"));
+        const apiKey = useConfigStore.getState().config.fixedProviderKeys?.[provider.id] || "";
+        return fetchImageModels({ baseUrl: provider.baseUrl, apiKey, apiFormat: "openai" });
+    }
     return fetchImageModels({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, apiFormat: channel.apiFormat });
 }
 

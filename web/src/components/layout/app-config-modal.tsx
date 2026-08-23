@@ -8,6 +8,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { ChannelEditorDrawer } from "@/components/layout/channel-editor-drawer";
 import { ConfigPromptSources } from "@/components/layout/config-prompt-sources";
 import { ConfigLocalStorage } from "@/components/layout/config-local-storage";
+import { FIXED_PROVIDER } from "@/constant/runtime-config";
 import type { AppLocale } from "@/i18n";
 import { exportAppConfig, importAppConfig } from "@/services/config-file";
 import { syncAppDataToWebdav, type AppSyncDomainKey, type AppSyncProgressEvent } from "@/services/app-sync";
@@ -59,6 +60,7 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
     const config = useConfigStore((state) => state.config);
     const webdav = useConfigStore((state) => state.webdav);
     const updateConfig = useConfigStore((state) => state.updateConfig);
+    const updateFixedProviderKey = useConfigStore((state) => state.updateFixedProviderKey);
     const updateWebdavConfig = useConfigStore((state) => state.updateWebdavConfig);
     const shouldPromptContinue = useConfigStore((state) => state.shouldPromptContinue);
     const setConfigDialogOpen = useConfigStore((state) => state.setConfigDialogOpen);
@@ -181,8 +183,38 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
                 items={[
                     {
                         key: "channels",
-                        label: t("config.tabs.channels"),
-                        children: (
+                        label: FIXED_PROVIDER.enabled ? t("config.fixedProvider.tab") : t("config.tabs.channels"),
+                        children: FIXED_PROVIDER.enabled ? (
+                            <Form layout="vertical" requiredMark={false}>
+                                <div className="mb-4 text-xs text-stone-500">{t("config.fixedProvider.description")}</div>
+                                <div className="space-y-4">
+                                    {FIXED_PROVIDER.providers.map((provider) => {
+                                        const channel = config.channels.find((item) => item.id === provider.id);
+                                        return (
+                                            <section key={provider.id} className="rounded-lg border border-stone-200 p-4 dark:border-stone-800">
+                                                <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                                                    <div className="text-sm font-semibold">{provider.name}</div>
+                                                    <a className="text-xs text-blue-600 hover:underline dark:text-blue-400" href={provider.portalUrl} target="_blank" rel="noreferrer">
+                                                        {t("config.fixedProvider.getKey", { name: provider.name })}
+                                                    </a>
+                                                </div>
+                                                <Form.Item label={t("config.fixedProvider.apiKey", { name: provider.name })} extra={t("config.fixedProvider.apiKeyDescription", { name: provider.name })} className="mb-4">
+                                                    <Input.Password value={config.fixedProviderKeys?.[provider.id] || ""} autoComplete="off" placeholder="sk-..." onChange={(event) => updateFixedProviderKey(provider.id, event.target.value)} />
+                                                </Form.Item>
+                                                <div className="text-xs text-stone-500">{t("config.fixedProvider.models", { count: channel?.models.length || 0 })}</div>
+                                                <div className="mt-2 flex flex-wrap gap-2">
+                                                    {(channel?.models || []).map((model) => (
+                                                        <span key={`${model.capability}:${model.name}`} className="rounded-md border border-stone-200 px-2 py-1 text-xs dark:border-stone-700">
+                                                            {model.name}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            </section>
+                                        );
+                                    })}
+                                </div>
+                            </Form>
+                        ) : (
                             <div>
                                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                                     <div className="text-xs text-stone-500">{t("config.channels.description")}</div>
@@ -326,7 +358,7 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
                     </Button>
                 </div>
             ) : null}
-            <ChannelEditorDrawer open={Boolean(editingChannel)} channel={editingChannel} onSave={saveChannel} onClose={() => setEditingChannelId("")} />
+            {!FIXED_PROVIDER.enabled ? <ChannelEditorDrawer open={Boolean(editingChannel)} channel={editingChannel} onSave={saveChannel} onClose={() => setEditingChannelId("")} /> : null}
         </>
     );
 }

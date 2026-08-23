@@ -446,6 +446,16 @@ export default {
         importFailed: "配置文件读取失败",
         saved: "配置已保存",
         savedContinue: "配置已保存，请继续刚才的请求",
+        fixedProvider: {
+            tab: "模型提供商",
+            description: "提供商、接口协议和模型由平台统一配置；填写需要使用的提供商 Key 后即可选择对应模型。",
+            getKey: "获取{{name}} Key",
+            apiKey: "{{name}} API Key",
+            apiKeyDescription: "{{name}} Key 仅保存在当前浏览器中，并只发送到该提供商由部署方配置的固定接口。",
+            models: "平台提供 {{count}} 个可用模型",
+            urlImportDisabled: "固定提供商模式不从网址导入 Key，请在此处手动填写。",
+            modelUnavailable: "所选模型已不在平台固定目录中，请重新选择。",
+        },
         channels: {
             description: "每个渠道选择一个协议并拉取模型，为每个模型指定能力（生图/视频/文本/音频），并可自定义调用脚本。",
             add: "新增渠道",

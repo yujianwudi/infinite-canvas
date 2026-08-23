@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { nanoid } from "nanoid";
 
+import { FIXED_PROVIDER } from "@/constant/runtime-config";
 import i18n from "@/i18n";
 
 export type ApiCallFormat = "openai" | "gemini" | "ark";
@@ -25,6 +26,8 @@ export type ModelChannel = {
 };
 
 export type AiConfig = {
+    fixedProviderId?: string;
+    fixedProviderKeys?: Record<string, string>;
     channelMode: "remote" | "local";
     baseUrl: string;
     apiKey: string;
@@ -67,32 +70,49 @@ const CHANNEL_MODEL_SEPARATOR = "::";
 const OPENAI_BASE_URL = "https://api.openai.com";
 const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com";
 const ARK_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
+const DEFAULT_CHANNEL_ID = "default";
+const GENERIC_DEFAULT_MODELS: ChannelModel[] = [
+    { name: "gpt-image-2", capability: "image" },
+    { name: "grok-imagine-video", capability: "video" },
+    { name: "gpt-5.5", capability: "text" },
+    { name: "gpt-4o-mini-tts", capability: "audio" },
+];
+
+function createFixedChannels(keys: Record<string, string>): ModelChannel[] {
+    return FIXED_PROVIDER.providers.map((provider) =>
+        createModelChannel({ id: provider.id, name: provider.name, baseUrl: provider.baseUrl, apiKey: keys[provider.id] || "", apiFormat: "openai", models: provider.models }),
+    );
+}
+
+const DEFAULT_CHANNELS = FIXED_PROVIDER.enabled
+    ? createFixedChannels({})
+    : [createModelChannel({ id: DEFAULT_CHANNEL_ID, name: i18n.t("config.channels.defaultName"), baseUrl: OPENAI_BASE_URL, models: GENERIC_DEFAULT_MODELS })];
+const DEFAULT_PRIMARY_CHANNEL = DEFAULT_CHANNELS[0];
+const defaultModelFor = (capability: ModelCapability) => {
+    for (const channel of DEFAULT_CHANNELS) {
+        const model = channel.models.find((item) => item.capability === capability);
+        if (model) return encodeChannelModel(channel.id, model.name);
+    }
+    return "";
+};
+const DEFAULT_IMAGE_MODEL = defaultModelFor("image");
+const DEFAULT_VIDEO_MODEL = defaultModelFor("video");
+const DEFAULT_TEXT_MODEL = defaultModelFor("text");
+const DEFAULT_AUDIO_MODEL = defaultModelFor("audio");
 
 export const defaultConfig: AiConfig = {
     channelMode: "local",
-    baseUrl: OPENAI_BASE_URL,
+    fixedProviderId: FIXED_PROVIDER.enabled ? FIXED_PROVIDER.id : undefined,
+    fixedProviderKeys: FIXED_PROVIDER.enabled ? {} : undefined,
+    baseUrl: DEFAULT_PRIMARY_CHANNEL.baseUrl,
     apiKey: "",
     apiFormat: "openai",
-    channels: [
-        {
-            id: "default",
-            name: i18n.t("config.channels.defaultName"),
-            baseUrl: OPENAI_BASE_URL,
-            apiKey: "",
-            apiFormat: "openai",
-            models: [
-                { name: "gpt-image-2", capability: "image" },
-                { name: "grok-imagine-video", capability: "video" },
-                { name: "gpt-5.5", capability: "text" },
-                { name: "gpt-4o-mini-tts", capability: "audio" },
-            ],
-        },
-    ],
-    model: "default::gpt-image-2",
-    imageModel: "default::gpt-image-2",
-    videoModel: "default::grok-imagine-video",
-    textModel: "default::gpt-5.5",
-    audioModel: "default::gpt-4o-mini-tts",
+    channels: DEFAULT_CHANNELS,
+    model: DEFAULT_IMAGE_MODEL || DEFAULT_TEXT_MODEL || DEFAULT_VIDEO_MODEL || DEFAULT_AUDIO_MODEL,
+    imageModel: DEFAULT_IMAGE_MODEL,
+    videoModel: DEFAULT_VIDEO_MODEL,
+    textModel: DEFAULT_TEXT_MODEL,
+    audioModel: DEFAULT_AUDIO_MODEL,
     audioVoice: "alloy",
     audioFormat: "mp3",
     audioSpeed: "1",
@@ -103,7 +123,7 @@ export const defaultConfig: AiConfig = {
     videoWatermark: "false",
     systemPrompt: "",
     reasoningEffort: "auto",
-    models: ["default::gpt-image-2", "default::grok-imagine-video", "default::gpt-5.5", "default::gpt-4o-mini-tts"],
+    models: modelOptionsFromChannels(DEFAULT_CHANNELS),
     quality: "auto",
     size: "1:1",
     background: "",
@@ -126,6 +146,7 @@ type ConfigStore = {
     configTab: ConfigTabKey;
     shouldPromptContinue: boolean;
     updateConfig: <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
+    updateFixedProviderKey: (providerId: string, apiKey: string) => void;
     updateWebdavConfig: <K extends keyof WebdavSyncConfig>(key: K, value: WebdavSyncConfig[K]) => void;
     isAiConfigReady: (config: AiConfig, model: string) => boolean;
     openConfigDialog: (shouldPromptContinue?: boolean, tab?: ConfigTabKey) => void;
@@ -178,12 +199,149 @@ export function selectableModelsByCapability(config: AiConfig, capability?: Mode
 
 /** The user script (if any) attached to a model; empty string means use the system default call. */
 export function resolveModelScript(config: AiConfig, value: string) {
+    if (FIXED_PROVIDER.enabled) return "";
     return findChannelModel(config, value)?.model.script?.trim() || "";
 }
 
 function isAiConfigReady(config: AiConfig, model: string) {
+    if (FIXED_PROVIDER.enabled && !exactFixedModelSelection(enforceFixedProvider(config), model)) return false;
     const channel = resolveModelChannel(config, model);
     return Boolean(model.trim() && channel.baseUrl.trim() && channel.apiKey.trim());
+}
+
+/** Normalize imported or persisted settings and enforce the deployment-owned provider when enabled. */
+export function normalizeAiConfig(input: Partial<AiConfig>): AiConfig {
+    const config = { ...defaultConfig, ...input, fixedProviderId: FIXED_PROVIDER.enabled ? input.fixedProviderId : undefined };
+    if (FIXED_PROVIDER.enabled) {
+        const fixedProviderKeys = persistedFixedProviderKeys(input);
+        const primaryId = FIXED_PROVIDER.providers[0]?.id || "";
+        return enforceFixedProvider({ ...config, fixedProviderId: FIXED_PROVIDER.id, fixedProviderKeys, apiKey: fixedProviderKeys[primaryId] || "", channels: [] });
+    }
+    if (!Array.isArray(input.channels)) config.channels = [];
+    const channels = normalizeChannels(config);
+    const models = modelOptionsFromChannels(channels);
+    const normalized: AiConfig = {
+        ...config,
+        fixedProviderId: undefined,
+        fixedProviderKeys: undefined,
+        channelMode: "local",
+        apiFormat: normalizeApiFormat(config.apiFormat),
+        channels,
+        models,
+        imageModel: normalizeModelOptionValue(config.imageModel || config.model, channels),
+        videoModel: normalizeModelOptionValue(config.videoModel, channels),
+        textModel: normalizeModelOptionValue(config.textModel || config.model, channels),
+        audioModel: normalizeModelOptionValue(config.audioModel || defaultConfig.audioModel, channels),
+        audioVoice: config.audioVoice || defaultConfig.audioVoice,
+        audioFormat: config.audioFormat || defaultConfig.audioFormat,
+        audioSpeed: config.audioSpeed || defaultConfig.audioSpeed,
+        audioInstructions: config.audioInstructions || "",
+        reasoningEffort: config.reasoningEffort || "auto",
+        videoSeconds: config.videoSeconds || "6",
+        vquality: config.vquality || "720",
+        videoGenerateAudio: config.videoGenerateAudio || "true",
+        videoWatermark: config.videoWatermark || "false",
+        canvasImageCount: config.canvasImageCount || "3",
+    };
+    return normalized;
+}
+
+/** Persist/export fixed credentials only in the provider-key overlay; channel fields remain deployment-derived. */
+export function serializeAiConfig(config: AiConfig): AiConfig {
+    if (!FIXED_PROVIDER.enabled) return { ...config, fixedProviderId: undefined, fixedProviderKeys: undefined };
+    const effectiveConfig = enforceFixedProvider(config);
+    return { ...effectiveConfig, apiKey: "", channels: effectiveConfig.channels.map((channel) => ({ ...channel, apiKey: "" })) };
+}
+
+function persistedFixedProviderKeys(input: Partial<AiConfig>): Record<string, string> {
+    const keys: Record<string, string> = {};
+    if (input.fixedProviderId === FIXED_PROVIDER.id && input.fixedProviderKeys && typeof input.fixedProviderKeys === "object") {
+        for (const provider of FIXED_PROVIDER.providers) {
+            const value = input.fixedProviderKeys[provider.id];
+            if (typeof value === "string") keys[provider.id] = value.trim();
+        }
+        return keys;
+    }
+    if (input.fixedProviderId === FIXED_PROVIDER.legacyId) {
+        const legacyChannel = Array.isArray(input.channels) ? input.channels.find((channel) => channel && typeof channel === "object" && typeof channel.apiKey === "string") : undefined;
+        const apiKey = (typeof input.apiKey === "string" ? input.apiKey.trim() : "") || legacyChannel?.apiKey.trim() || "";
+        if (apiKey && FIXED_PROVIDER.providers[0]) keys[FIXED_PROVIDER.providers[0].id] = apiKey;
+    }
+    return keys;
+}
+
+function enforceFixedProvider(config: AiConfig): AiConfig {
+    const keys = config.fixedProviderId === FIXED_PROVIDER.id ? persistedFixedProviderKeys(config) : {};
+    const channels = createFixedChannels(keys);
+    const models = modelOptionsFromChannels(channels);
+    const fixedModel = (value: string | undefined, capability?: ModelCapability) => {
+        const decoded = typeof value === "string" ? decodeChannelModel(value) : null;
+        const name = typeof value === "string" ? modelOptionName(value) : "";
+        const exactChannel = decoded ? channels.find((channel) => channel.id === decoded.channelId) : undefined;
+        const exactModel = exactChannel?.models.find((item) => item.name === name && (!capability || item.capability === capability));
+        if (exactChannel && exactModel) return encodeChannelModel(exactChannel.id, exactModel.name);
+        if (decoded && decoded.channelId !== DEFAULT_CHANNEL_ID) {
+            const sameProviderFallback = exactChannel?.models.find((item) => !capability || item.capability === capability);
+            return exactChannel && sameProviderFallback ? encodeChannelModel(exactChannel.id, sameProviderFallback.name) : "";
+        }
+        if (!decoded || decoded.channelId === DEFAULT_CHANNEL_ID) {
+            for (const channel of channels) {
+                const matched = channel.models.find((item) => item.name === name && (!capability || item.capability === capability));
+                if (matched) return encodeChannelModel(channel.id, matched.name);
+            }
+        }
+        for (const channel of channels) {
+            const fallback = channel.models.find((item) => !capability || item.capability === capability);
+            if (fallback) return encodeChannelModel(channel.id, fallback.name);
+        }
+        return "";
+    };
+    const primaryChannel = channels[0];
+    return {
+        ...config,
+        fixedProviderId: FIXED_PROVIDER.id,
+        fixedProviderKeys: keys,
+        channelMode: "local",
+        baseUrl: primaryChannel?.baseUrl || "",
+        apiKey: primaryChannel?.apiKey || "",
+        apiFormat: "openai",
+        channels,
+        models,
+        model: fixedModel(config.model) || models[0] || "",
+        imageModel: fixedModel(config.imageModel, "image"),
+        videoModel: fixedModel(config.videoModel, "video"),
+        textModel: fixedModel(config.textModel, "text"),
+        audioModel: fixedModel(config.audioModel, "audio"),
+    };
+}
+
+function setFixedProviderKey(config: AiConfig, providerId: string, apiKey: string) {
+    const effectiveConfig = enforceFixedProvider(config);
+    if (!FIXED_PROVIDER.providers.some((provider) => provider.id === providerId)) return effectiveConfig;
+    const firstConfiguredProvider = Boolean(apiKey) && FIXED_PROVIDER.providers.every((provider) => provider.id === providerId || !effectiveConfig.fixedProviderKeys?.[provider.id]);
+    const next = { ...effectiveConfig, fixedProviderKeys: { ...effectiveConfig.fixedProviderKeys, [providerId]: apiKey } };
+    if (firstConfiguredProvider) {
+        const channel = effectiveConfig.channels.find((item) => item.id === providerId);
+        const modelFor = (value: string, capability?: ModelCapability) => {
+            const name = modelOptionName(value);
+            const model = channel?.models.find((item) => item.name === name && (!capability || item.capability === capability)) || channel?.models.find((item) => !capability || item.capability === capability);
+            return channel && model ? encodeChannelModel(channel.id, model.name) : "";
+        };
+        next.model = modelFor(effectiveConfig.model) || effectiveConfig.model;
+        next.imageModel = modelFor(effectiveConfig.imageModel, "image");
+        next.videoModel = modelFor(effectiveConfig.videoModel, "video");
+        next.textModel = modelFor(effectiveConfig.textModel, "text");
+        next.audioModel = modelFor(effectiveConfig.audioModel, "audio");
+    }
+    return enforceFixedProvider(next);
+}
+
+function updateAiConfig<K extends keyof AiConfig>(config: AiConfig, key: K, value: AiConfig[K]) {
+    if (!FIXED_PROVIDER.enabled) return { ...config, [key]: value };
+    if (key === "apiKey") return setFixedProviderKey(config, FIXED_PROVIDER.providers[0]?.id || "", typeof value === "string" ? value.trim() : "");
+    const lockedKeys: Array<keyof AiConfig> = ["fixedProviderId", "fixedProviderKeys", "channelMode", "baseUrl", "apiFormat", "channels", "models"];
+    const next = lockedKeys.includes(key) ? config : { ...config, [key]: value };
+    return enforceFixedProvider(next);
 }
 
 export const useConfigStore = create<ConfigStore>()(
@@ -194,13 +352,8 @@ export const useConfigStore = create<ConfigStore>()(
             isConfigOpen: false,
             configTab: "channels",
             shouldPromptContinue: false,
-            updateConfig: (key, value) =>
-                set((state) => ({
-                    config: {
-                        ...state.config,
-                        [key]: value,
-                    },
-                })),
+            updateConfig: (key, value) => set((state) => ({ config: updateAiConfig(state.config, key, value) })),
+            updateFixedProviderKey: (providerId, apiKey) => set((state) => ({ config: setFixedProviderKey(state.config, providerId, apiKey.trim()) })),
             updateWebdavConfig: (key, value) =>
                 set((state) => ({
                     webdav: {
@@ -215,39 +368,15 @@ export const useConfigStore = create<ConfigStore>()(
         }),
         {
             name: CONFIG_STORE_KEY,
-            partialize: (state) => ({ config: state.config, webdav: state.webdav }),
+            partialize: (state) => ({ config: serializeAiConfig(state.config), webdav: state.webdav }),
             merge: (persisted, current) => {
                 const persistedState = (persisted || {}) as Partial<ConfigStore>;
                 const persistedConfig = (persistedState.config || {}) as Partial<AiConfig>;
                 const persistedWebdav = (persistedState.webdav || {}) as Partial<WebdavSyncConfig>;
-                const config = { ...defaultConfig, ...persistedConfig };
-                if (!Array.isArray(persistedConfig.channels)) config.channels = [];
-                const channels = normalizeChannels(config);
-                const models = modelOptionsFromChannels(channels);
                 return {
                     ...current,
                     webdav: { ...defaultWebdavSyncConfig, ...persistedWebdav },
-                    config: {
-                        ...config,
-                        channelMode: "local",
-                        apiFormat: normalizeApiFormat(config.apiFormat),
-                        channels,
-                        models,
-                        imageModel: normalizeModelOptionValue(config.imageModel || config.model, channels),
-                        videoModel: normalizeModelOptionValue(config.videoModel, channels),
-                        textModel: normalizeModelOptionValue(config.textModel || config.model, channels),
-                        audioModel: normalizeModelOptionValue(config.audioModel || defaultConfig.audioModel, channels),
-                        audioVoice: config.audioVoice || defaultConfig.audioVoice,
-                        audioFormat: config.audioFormat || defaultConfig.audioFormat,
-                        audioSpeed: config.audioSpeed || defaultConfig.audioSpeed,
-                        audioInstructions: config.audioInstructions || "",
-                        reasoningEffort: config.reasoningEffort || "auto",
-                        videoSeconds: config.videoSeconds || "6",
-                        vquality: config.vquality || "720",
-                        videoGenerateAudio: config.videoGenerateAudio || "true",
-                        videoWatermark: config.videoWatermark || "false",
-                        canvasImageCount: config.canvasImageCount || "3",
-                    },
+                    config: normalizeAiConfig(persistedConfig),
                 };
             },
         },
@@ -256,7 +385,7 @@ export const useConfigStore = create<ConfigStore>()(
 
 export function useEffectiveConfig() {
     const config = useConfigStore((state) => state.config);
-    return useMemo(() => ({ ...config, channelMode: "local" as const }), [config]);
+    return useMemo(() => (FIXED_PROVIDER.enabled ? enforceFixedProvider(config) : { ...config, channelMode: "local" as const }), [config]);
 }
 
 /** Normalize a mixed list of raw model names or model objects into deduped ChannelModel entries. */
@@ -328,21 +457,49 @@ export function normalizeModelOptionValue(value: string | undefined, channels: M
 }
 
 export function resolveModelChannel(config: AiConfig, value: string) {
+    const effectiveConfig = FIXED_PROVIDER.enabled ? enforceFixedProvider(config) : config;
+    if (FIXED_PROVIDER.enabled) {
+        const selection = exactFixedModelSelection(effectiveConfig, value) || exactFixedModelSelection(effectiveConfig, effectiveConfig.model);
+        const channelId = selection ? decodeChannelModel(selection)?.channelId : "";
+        return effectiveConfig.channels.find((channel) => channel.id === channelId) || effectiveConfig.channels[0];
+    }
     const decoded = decodeChannelModel(value);
     const model = decoded?.model || value;
-    const matched = decoded ? config.channels.find((channel) => channel.id === decoded.channelId) : config.channels.find((channel) => channel.models.some((item) => item.name === model));
-    return matched || config.channels[0] || createModelChannel({ id: "default", name: i18n.t("config.channels.defaultName"), baseUrl: config.baseUrl, apiKey: config.apiKey, apiFormat: config.apiFormat, models: config.models.map(modelOptionName).map((name) => ({ name, capability: guessCapability(name) })) });
+    const matched = decoded ? effectiveConfig.channels.find((channel) => channel.id === decoded.channelId) : effectiveConfig.channels.find((channel) => channel.models.some((item) => item.name === model));
+    return matched || effectiveConfig.channels[0] || createModelChannel({ id: "default", name: i18n.t("config.channels.defaultName"), baseUrl: effectiveConfig.baseUrl, apiKey: effectiveConfig.apiKey, apiFormat: effectiveConfig.apiFormat, models: effectiveConfig.models.map(modelOptionName).map((name) => ({ name, capability: guessCapability(name) })) });
 }
 
 export function resolveModelRequestConfig(config: AiConfig, value: string) {
-    const channel = resolveModelChannel(config, value);
+    const effectiveConfig = FIXED_PROVIDER.enabled ? enforceFixedProvider(config) : config;
+    if (FIXED_PROVIDER.enabled) {
+        const selection = exactFixedModelSelection(effectiveConfig, value);
+        if (!selection) throw new Error(i18n.t("config.fixedProvider.modelUnavailable"));
+        const decoded = decodeChannelModel(selection)!;
+        const channel = effectiveConfig.channels.find((item) => item.id === decoded.channelId)!;
+        return { ...effectiveConfig, model: decoded.model, baseUrl: channel.baseUrl, apiKey: channel.apiKey, apiFormat: "openai" as const };
+    }
+    const channel = resolveModelChannel(effectiveConfig, value);
     return {
-        ...config,
-        model: modelOptionName(value || config.model),
+        ...effectiveConfig,
+        model: modelOptionName(value || effectiveConfig.model),
         baseUrl: channel.baseUrl,
         apiKey: channel.apiKey,
         apiFormat: channel.apiFormat,
     };
+}
+
+function exactFixedModelSelection(config: AiConfig, value: string) {
+    if (typeof value !== "string" || !value.trim()) return "";
+    const decoded = decodeChannelModel(value);
+    if (decoded) {
+        const channel = config.channels.find((item) => item.id === decoded.channelId);
+        if (channel?.models.some((model) => model.name === decoded.model)) return encodeChannelModel(channel.id, decoded.model);
+        if (decoded.channelId !== DEFAULT_CHANNEL_ID) return "";
+        const primary = config.channels[0];
+        return primary?.models.some((model) => model.name === decoded.model) ? encodeChannelModel(primary.id, decoded.model) : "";
+    }
+    const channel = config.channels.find((item) => item.models.some((model) => model.name === value));
+    return channel ? encodeChannelModel(channel.id, value) : "";
 }
 
 function normalizeChannels(config: AiConfig) {

@@ -446,6 +446,16 @@ export default {
         importFailed: "Failed to read the settings file",
         saved: "Settings saved",
         savedContinue: "Settings saved. Continue with your previous request.",
+        fixedProvider: {
+            tab: "Model providers",
+            description: "Providers, protocols, and model catalogs are managed globally. Enter a key for the provider you want to use, then select one of its models.",
+            getKey: "Get a {{name}} key",
+            apiKey: "{{name}} API key",
+            apiKeyDescription: "The {{name}} key stays in this browser and is sent only to that provider's deployment-configured endpoint.",
+            models: "{{count}} models are available",
+            urlImportDisabled: "Fixed-provider mode does not import keys from URLs. Enter the key here instead.",
+            modelUnavailable: "The selected model is no longer in the fixed catalog. Select another model.",
+        },
         channels: {
             description: "Choose a protocol for each provider, fetch its models, assign capabilities, and optionally customize request scripts.",
             add: "Add provider",
