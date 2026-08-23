@@ -50,7 +50,7 @@
 ### 本地运行
 
 **前置要求**
-- Node.js 18+ 或 Bun 1.0+
+- Bun 1.3.13（Web/Docs）；Canvas Agent 需要 Node.js 18+
 - 现代浏览器（Chrome、Firefox、Edge、Safari）
 
 **安装步骤**
@@ -60,15 +60,12 @@
 git clone https://github.com/yujianwudi/infinite-canvas.git
 cd infinite-canvas/web
 
-# 安装依赖（使用 Bun，更快）
+# 安装依赖（Web 以 bun.lock 为唯一锁文件）
 bun install
 
 # 启动开发服务器
 bun run dev
 
-# 或使用 npm
-npm install
-npm run dev
 ```
 
 访问 `http://localhost:3000` 即可开始使用。

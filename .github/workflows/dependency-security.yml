@@ -1,0 +1,80 @@
+name: Dependency security
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: web
+            directory: web
+            runtime: bun
+            verify: bun run typecheck && bun run build
+
+          - name: docs
+            directory: docs
+            runtime: bun
+            verify: bun run types:check && bun run build
+
+          - name: canvas-agent
+            directory: canvas-agent
+            runtime: npm
+            verify: npm test && npm run build
+
+          - name: plugin-registry
+            directory: plugins/canvas/registry
+            runtime: npm
+            verify: npm run build
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.runtime == 'bun'
+        with:
+          bun-version: 1.3.13
+
+      - uses: actions/setup-node@v4
+        if: matrix.runtime == 'npm'
+        with:
+          node-version: 22
+
+      - name: Frozen Bun install
+        if: matrix.runtime == 'bun'
+        working-directory: ${{ matrix.directory }}
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Bun audit
+        if: matrix.runtime == 'bun'
+        working-directory: ${{ matrix.directory }}
+        run: bun audit --audit-level=high
+
+      - name: Frozen npm install
+        if: matrix.runtime == 'npm'
+        working-directory: ${{ matrix.directory }}
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: npm audit
+        if: matrix.runtime == 'npm'
+        working-directory: ${{ matrix.directory }}
+        run: npm audit --audit-level=high
+
+      - name: Verify
+        working-directory: ${{ matrix.directory }}
+        run: ${{ matrix.verify }}

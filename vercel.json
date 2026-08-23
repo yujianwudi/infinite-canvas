@@ -1,6 +1,6 @@
 {
   "framework": "vite",
-  "installCommand": "cd web && bun install",
+  "installCommand": "cd web && bun install --frozen-lockfile --ignore-scripts",
   "buildCommand": "cd web && bun run build",
   "outputDirectory": "web/dist",
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
