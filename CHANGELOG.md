@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [修复] Grok 视频模型改用 xAI JSON 创建协议，并兼容 `request_id`、`done` 与 `video.url` 响应，避免 multipart 转发导致 415。
 - [新增] 固定天机阁提供商支持按浏览器编辑模型目录、调整模型能力，并用用户自己的 Key 从固定上游获取最新模型列表。
 - [调整] 顶部“返回 API 平台”入口改为 `https://yujianwudi.top/`。
 - [修复] 升级并锁定存在安全公告的 Web、文档和 Canvas Agent 依赖，统一权威锁文件并增加依赖安全检查。
